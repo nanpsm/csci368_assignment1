@@ -1,6 +1,8 @@
 import hashlib
+import queue
 import random
 import socket
+import threading
 
 HOST_IP = "127.0.0.1"
 HOST_PORT = 5005
@@ -47,29 +49,104 @@ def receive_message(sock, K):
     return M_bytes.decode()
 
 
-def chat_loop(sock, host_addr, K):
-    # Alice speaks first, then turns alternate; "exit" ends the chat
-    # immediately, without waiting on a reply from the other side.
-    while True:
+def receiver_thread(sock, K, msg_queue, stop_event, awaiting_input):
+    # Only this background thread touches the socket for incoming chat
+    # messages; it never touches stdin, so there's no risk of two threads
+    # both trying to read the user's next line (input() can't be cancelled
+    # once a thread is blocked inside it, so a second input()-reading
+    # thread would randomly steal a future line - this design avoids that
+    # entirely by keeping input() solely on the main thread).
+    #
+    # A received message is printed the instant it arrives - not deferred
+    # until our own input() call happens to return - so if Alice sends
+    # while Bob is still mid-typing, Bob sees it appear immediately instead
+    # of only after he finishes and hits Enter.
+    sock.settimeout(0.3)
+    while not stop_event.is_set():
         try:
-            msg_in = receive_message(sock, K)
-        except Exception as e:
-            print(f"Message rejected: {e}")
+            msg = receive_message(sock, K)
+        except socket.timeout:
             continue
+        except Exception as e:
+            print(f"\nMessage rejected: {e}")
+            continue
+        # "\r\033[K" erases our own still-open "Bob: " prompt line (input()
+        # never ends it, since it's waiting on us to type) instead of
+        # leaving it behind as an orphaned empty line. If we're
+        # mid-input(), also re-print the prompt so whatever we go on to
+        # type still visually lands after a fresh "Bob: " label instead of
+        # floating unlabeled below the received message.
+        print(f"\r\033[KAlice: {msg}")
+        if awaiting_input.is_set():
+            print("Bob: ", end="", flush=True)
+        msg_queue.put(msg)
+        if msg.strip() == "exit":
+            stop_event.set()
+            return
 
-        print(f"Alice: {msg_in}")
-        if msg_in.strip() == "exit":
-            break
 
-        msg = input("Bob: ")
+def prompt(awaiting_input):
+    awaiting_input.set()
+    try:
+        return input("Bob: ")
+    finally:
+        awaiting_input.clear()
+
+
+def chat_loop(sock, host_addr, K):
+    msg_queue = queue.Queue()
+    stop_event = threading.Event()
+    awaiting_input = threading.Event()
+    threading.Thread(
+        target=receiver_thread,
+        args=(sock, K, msg_queue, stop_event, awaiting_input),
+        daemon=True,
+    ).start()
+
+    # Either side may send the opening message: type now, and if Alice's
+    # message arrives (and gets printed by the receiver thread) before we
+    # finish typing ours, we notice that below once our own input() returns.
+    msg = prompt(awaiting_input)
+    if not msg_queue.empty():
+        # Alice's message was already waiting when we finished typing -
+        # both sides sent an opening message. We just sent ours (this
+        # reply), so it's Alice's turn next, same as the clean case below.
+        peer_msg = msg_queue.get()
+        send_message(sock, host_addr, K, msg)
+        if msg.strip() == "exit" or peer_msg.strip() == "exit":
+            stop_event.set()
+            return
+    else:
         send_message(sock, host_addr, K, msg)
         if msg.strip() == "exit":
-            break
+            stop_event.set()
+            return
+    my_turn = False
+
+    while True:
+        if my_turn:
+            msg = prompt(awaiting_input)
+            send_message(sock, host_addr, K, msg)
+            if msg.strip() == "exit":
+                break
+            my_turn = False
+        else:
+            msg = msg_queue.get()  # already printed by receiver_thread
+            if msg.strip() == "exit":
+                break
+            my_turn = True
+
+    stop_event.set()
 
 
 def main():
     try:
-        password = input("Enter password: ")
+        while True:
+            password = input("Enter password: ")
+            if len(password) < 6 or not password.isalnum():
+                print("Password must contain at least 6 alphanumeric characters")
+                continue
+            break
         h_pw = hashlib.sha1(password.encode()).digest()
 
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -121,7 +198,6 @@ def main():
             print("Login Failed - Incorrect Username or Password")
             return
 
-        sock.settimeout(None)  # chat waits on human input, no deadline
         chat_loop(sock, host_addr, K)
 
     except Exception as e:

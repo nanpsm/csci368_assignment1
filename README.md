@@ -1,4 +1,4 @@
-# CSCI368 Assignment 1 - Secure UDP Chat (Diffie-Hellman + RC4 + SHA-1)
+# CSCI368 Assignment 1
 
 ## Overview
 
@@ -74,11 +74,7 @@ step as it happens.
 
 ### 4. Chatting
 
-Once connected, Alice and Bob take turns sending one message at a time
-(Alice sends first). Type a message and press Enter; the other side will
-print it once it arrives and decrypts/verifies successfully. Type `exit`
-on either side to end the chat - the program closes immediately without
-waiting for a reply.
+Once connected, either Alice or Bob can send the first message. Alice and Bob take turns sending one message at a time. Type a message and press Enter; the other side will print it once it arrives and decrypts/verifies successfully. Type `exit` on either side to end the chat - the program closes immediately without waiting for a reply.
 
 ## Protocol Summary
 
@@ -106,13 +102,3 @@ For every message `M`:
 - Receiver decrypts, recomputes the hash, and rejects the message if it
   doesn't match (prints `Message rejected` and keeps the chat going).
 
-## Notes
-
-- All file paths are relative (no absolute paths), and `Setup.py`/
-  `Host.py` resolve `setup.txt` relative to their own script location, so
-  they work regardless of which directory you launch them from.
-- All exceptions are caught and printed (`print(e)`) instead of crashing
-  the program.
-- The Diffie-Hellman safe prime is generated fresh each time
-  `Setup.py` runs (256-bit `q`, so `p` is a 256-bit safe prime,
-  Miller-Rabin primality-tested) - it is not hardcoded.

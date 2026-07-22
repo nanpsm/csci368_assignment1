@@ -47,13 +47,18 @@ def generate_dh_params(bits=DH_BITS):
 
 def main():
     try:
-        password = input("Enter password: ")
-        if not password:
-            raise ValueError("Password cannot be empty")
+        while True:
+            password = input("Enter password: ")
+            if len(password) < 6 or not password.isalnum():
+                print("Password must contain at least 6 alphanumeric characters")
+                continue
 
-        confirm = input("Confirm password: ")
-        if confirm != password:
-            raise ValueError("Passwords do not match")
+            confirm = input("Confirm password: ")
+            if confirm != password:
+                print("Passwords do not match")
+                continue
+
+            break
 
         print("\nGenerating Diffie-Hellman parameters...")
         p, g = generate_dh_params()
